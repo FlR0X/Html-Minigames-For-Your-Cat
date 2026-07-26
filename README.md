@@ -6,3 +6,5 @@
 
 # In Action Preview
 https://github.com/user-attachments/assets/4e56c301-82ee-48b8-b63b-3376e5f55342
+
+this is obviously vibecoded and just meant to be used for fun :)
