@@ -1,0 +1,824 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Cat Games</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { background: #0e0e10; overflow: hidden; cursor: none; font-family: system-ui, sans-serif; touch-action: none; }
+    canvas { display: block; position: fixed; inset: 0; z-index: 1; }
+
+    #ui { position: fixed; top: 1rem; left: 1rem; z-index: 100; }
+    #ui * { cursor: pointer; }
+
+    .dropdown { position: relative; display: inline-block; }
+
+    .drop-btn {
+      background: rgba(255,255,255,.08);
+      border: 1px solid rgba(255,255,255,.1);
+      color: #ccc;
+      padding: .55rem 1rem;
+      border-radius: 10px;
+      font-size: .85rem;
+      font-family: inherit;
+      backdrop-filter: blur(10px);
+      display: flex;
+      align-items: center;
+      gap: .5rem;
+      transition: background .2s;
+    }
+
+    .drop-btn:hover { background: rgba(255,255,255,.14); }
+    .drop-btn .arrow { font-size: .6rem; transition: transform .2s; }
+    .dropdown.open .drop-btn .arrow { transform: rotate(180deg); }
+
+    .drop-menu {
+      position: absolute;
+      top: calc(100% + 6px);
+      left: 0;
+      min-width: 180px;
+      background: #1a1a1f;
+      border: 1px solid rgba(255,255,255,.08);
+      border-radius: 12px;
+      padding: .4rem;
+      opacity: 0;
+      transform: translateY(-6px);
+      pointer-events: none;
+      transition: all .2s ease;
+      backdrop-filter: blur(20px);
+    }
+
+    .dropdown.open .drop-menu {
+      opacity: 1;
+      transform: translateY(0);
+      pointer-events: all;
+    }
+
+    .drop-item {
+      display: flex;
+      align-items: center;
+      gap: .6rem;
+      padding: .55rem .8rem;
+      border-radius: 8px;
+      color: #aaa;
+      font-size: .85rem;
+      transition: all .15s;
+      white-space: nowrap;
+    }
+
+    .drop-item:hover { background: rgba(255,255,255,.06); color: #fff; }
+    .drop-item.active { color: #e8a44a; background: rgba(232,164,74,.1); }
+
+    .game-label {
+      position: fixed;
+      bottom: 1rem;
+      left: 50%;
+      transform: translateX(-50%);
+      color: rgba(255,255,255,.2);
+      font-size: .75rem;
+      z-index: 100;
+      pointer-events: none;
+      text-transform: uppercase;
+      letter-spacing: .1em;
+    }
+
+    .score-display {
+      position: fixed;
+      top: 1rem;
+      right: 1rem;
+      z-index: 100;
+      color: rgba(255,255,255,.25);
+      font-size: .8rem;
+      pointer-events: none;
+      font-variant-numeric: tabular-nums;
+    }
+
+    @media (max-width: 600px) {
+      #ui { top: .7rem; left: .7rem; }
+      .drop-btn { padding: .5rem .8rem; font-size: .8rem; }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="c"></canvas>
+
+  <div id="ui">
+    <div class="dropdown" id="dropdown">
+      <button class="drop-btn">
+        <span id="current-icon">🐭</span>
+        <span id="current-name">Mice</span>
+        <span class="arrow">▼</span>
+      </button>
+      <div class="drop-menu" id="drop-menu"></div>
+    </div>
+  </div>
+
+  <div class="game-label" id="game-label">mice</div>
+  <div class="score-display" id="score"></div>
+
+  <script>
+    const canvas = document.getElementById('c');
+    const ctx = canvas.getContext('2d');
+    let W, H;
+    let pointerX = -1000, pointerY = -1000;
+    let activeGame = null;
+    let score = 0;
+
+    function resize() {
+      W = canvas.width = window.innerWidth;
+      H = canvas.height = window.innerHeight;
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    // ── Pointer Tracking ──
+    function onPointerMove(e) {
+      pointerX = e.clientX ?? e.touches?.[0]?.clientX ?? -1000;
+      pointerY = e.clientY ?? e.touches?.[0]?.clientY ?? -1000;
+    }
+    window.addEventListener('mousemove', onPointerMove);
+    window.addEventListener('touchmove', onPointerMove, { passive: true });
+    window.addEventListener('touchstart', (e) => { onPointerMove(e); handleGameClick(e.touches[0].clientX, e.touches[0].clientY); }, { passive: true });
+    window.addEventListener('click', (e) => handleGameClick(e.clientX, e.clientY));
+
+    function handleGameClick(x, y) {
+      if (activeGame?.click) activeGame.click(x, y);
+    }
+
+    // ── UI ──
+    const games = [
+      { id: 'mice', icon: '🐭', name: 'Mice' },
+      { id: 'laser', icon: '🔴', name: 'Laser' },
+      { id: 'fish', icon: '🐟', name: 'Fish' },
+      { id: 'feather', icon: '🪶', name: 'Feather' },
+      { id: 'bubbles', icon: '🫧', name: 'Bubbles' },
+    ];
+
+    const dropMenu = document.getElementById('drop-menu');
+    const dropdown = document.getElementById('dropdown');
+    const currentIcon = document.getElementById('current-icon');
+    const currentName = document.getElementById('current-name');
+    const gameLabel = document.getElementById('game-label');
+    const scoreEl = document.getElementById('score');
+
+    games.forEach(g => {
+      const d = document.createElement('div');
+      d.className = 'drop-item';
+      d.dataset.id = g.id;
+      d.innerHTML = `<span>${g.icon}</span><span>${g.name}</span>`;
+      d.addEventListener('click', () => switchGame(g.id));
+      dropMenu.appendChild(d);
+    });
+
+    document.querySelector('.drop-btn').addEventListener('click', (e) => {
+      e.stopPropagation();
+      dropdown.classList.toggle('open');
+    });
+
+    document.addEventListener('click', (e) => {
+      if (!dropdown.contains(e.target)) dropdown.classList.remove('open');
+    });
+
+    function switchGame(id) {
+      const g = games.find(x => x.id === id);
+      currentIcon.textContent = g.icon;
+      currentName.textContent = g.name;
+      gameLabel.textContent = g.name.toLowerCase();
+      dropdown.classList.remove('open');
+      score = 0;
+      scoreEl.textContent = '';
+      document.querySelectorAll('.drop-item').forEach(d => d.classList.toggle('active', d.dataset.id === id));
+      if (activeGame?.destroy) activeGame.destroy();
+      activeGame = gameModules[id]();
+    }
+
+    // ── Helpers ──
+    function rand(a, b) { return a + Math.random() * (b - a); }
+    function dist(x1, y1, x2, y2) { return Math.hypot(x2 - x1, y2 - y1); }
+    function lerp(a, b, t) { return a + (b - a) * t; }
+    function clamp(v, min, max) { return Math.max(min, Math.min(max, v)); }
+
+    function createMouse(x, y) {
+      return {
+        x, y,
+        vx: rand(-2, 2),
+        vy: rand(-2, 2),
+        nextTurn: performance.now() + rand(800, 3000),
+        squeakTimer: rand(3000, 12000),
+        _lastTick: performance.now(),
+        squeakTime: 0,
+      };
+    }
+
+    function drawMouse(m) {
+      const facingLeft = m.vx < 0;
+      ctx.save();
+      ctx.translate(m.x + 16, m.y + 16);
+      if (facingLeft) ctx.scale(-1, 1);
+      ctx.translate(-16, -16);
+
+      // body
+      ctx.fillStyle = '#c4a882';
+      ctx.beginPath();
+      ctx.ellipse(20, 18, 14, 10, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // head
+      ctx.beginPath();
+      ctx.arc(10, 12, 7, 0, Math.PI * 2);
+      ctx.fill();
+
+      // inner ear
+      ctx.fillStyle = '#e8b4b4';
+      ctx.beginPath();
+      ctx.arc(10, 12, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      // eye
+      ctx.fillStyle = '#111';
+      ctx.beginPath();
+      ctx.arc(12, 16, 1.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      // nose
+      ctx.fillStyle = '#e8a0a0';
+      ctx.beginPath();
+      ctx.ellipse(17, 18, 2, 1.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // whiskers
+      ctx.strokeStyle = '#c4a882';
+      ctx.lineWidth = 0.6;
+      [[6, 16, -1, 14], [6, 18, -1, 19], [6, 20, 0, 24]].forEach(([x1, y1, x2, y2]) => {
+        ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+      });
+
+      // tail
+      const t = Math.sin(performance.now() / 100) * 0.3;
+      ctx.strokeStyle = '#b89a7a';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(facingLeft ? 34 : 6, 24);
+      ctx.quadraticCurveTo(facingLeft ? 42 : -2, 20 + t * 10, facingLeft ? 38 : -2, 14);
+      ctx.stroke();
+
+      // squeak text
+      if (m.squeakTime > 0) {
+        const a = Math.min(m.squeakTime / 400, 1);
+        ctx.globalAlpha = a;
+        ctx.fillStyle = '#e8608a';
+        ctx.font = 'bold 9px system-ui';
+        ctx.textAlign = 'center';
+        ctx.fillText('squeak!', 16, -4 - (1 - a) * 10);
+        ctx.globalAlpha = 1;
+      }
+
+      ctx.restore();
+    }
+
+    function gameMice() {
+      const count = 8;
+      const mice = [];
+      for (let i = 0; i < count; i++) mice.push(createMouse(rand(0, W - 40), rand(0, H - 40)));
+
+      return {
+        update(now, dt) {
+          for (const m of mice) {
+            m.squeakTimer -= now - m._lastTick;
+            m._lastTick = now;
+            m.squeakTime = Math.max(0, m.squeakTime - dt * 16);
+
+            if (m.squeakTimer <= 0) { m.squeakTime = 500; m.squeakTimer = rand(4000, 14000); }
+
+            if (now > m.nextTurn) {
+              const a = rand(0, Math.PI * 2);
+              const s = rand(1.5, 3.5);
+              m.vx = Math.cos(a) * s;
+              m.vy = Math.sin(a) * s;
+              m.nextTurn = now + rand(800, 2800);
+            }
+
+            m.x += m.vx * dt;
+            m.y += m.vy * dt;
+
+            if (m.x < 0) { m.x = 0; m.vx *= -1; m.nextTurn = now + 200; }
+            if (m.x > W - 36) { m.x = W - 36; m.vx *= -1; m.nextTurn = now + 200; }
+            if (m.y < 0) { m.y = 0; m.vy *= -1; m.nextTurn = now + 200; }
+            if (m.y > H - 36) { m.y = H - 36; m.vy *= -1; m.nextTurn = now + 200; }
+
+            const d = dist(m.x + 16, m.y + 16, pointerX, pointerY);
+            if (d < 120 && d > 0) {
+              const f = (120 - d) / 120 * 4;
+              m.vx += ((m.x + 16 - pointerX) / d) * f;
+              m.vy += ((m.y + 16 - pointerY) / d) * f;
+              m.nextTurn = now + 500;
+            }
+
+            const spd = Math.hypot(m.vx, m.vy);
+            if (spd > 6) { m.vx = (m.vx / spd) * 6; m.vy = (m.vy / spd) * 6; }
+          }
+        },
+        draw() { mice.forEach(drawMouse); },
+        click(x, y) {
+          for (const m of mice) {
+            const d = dist(m.x + 16, m.y + 16, x, y);
+            if (d < 250 && d > 0) {
+              const f = (250 - d) / 250 * 8;
+              m.vx += ((m.x + 16 - x) / d) * f;
+              m.vy += ((m.y + 16 - y) / d) * f;
+              m.nextTurn = performance.now() + 800;
+              m.squeakTime = 500;
+            }
+          }
+        },
+        destroy() {}
+      };
+    }
+
+    function gameLaser() {
+      const trail = [];
+      const splashes = [];
+      let lastX = -1, lastY = -1;
+
+      return {
+        update(now, dt) {
+          if (pointerX > 0) {
+            trail.push({ x: pointerX, y: pointerY, life: 1, r: 4 });
+            if (lastX > 0) {
+              const d = dist(lastX, lastY, pointerX, pointerY);
+              if (d > 6) {
+                trail.push({ x: rand(pointerX - 2, pointerX + 2), y: rand(pointerY - 2, pointerY + 2), life: 1, r: rand(2, 5) });
+              }
+            }
+            lastX = pointerX; lastY = pointerY;
+          }
+
+          for (let i = trail.length - 1; i >= 0; i--) {
+            trail[i].life -= dt * 0.025;
+            if (trail[i].life <= 0) trail.splice(i, 1);
+          }
+
+          for (let i = splashes.length - 1; i >= 0; i--) {
+            splashes[i].life -= dt * 0.03;
+            splashes[i].r += dt * 2;
+            if (splashes[i].life <= 0) splashes.splice(i, 1);
+          }
+        },
+        draw() {
+          // trail
+          for (const t of trail) {
+            ctx.globalAlpha = t.life * 0.6;
+            ctx.fillStyle = '#ff2222';
+            ctx.shadowColor = '#ff0000';
+            ctx.shadowBlur = 15;
+            ctx.beginPath();
+            ctx.arc(t.x, t.y, t.r * t.life, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.shadowBlur = 0;
+
+          // splashes
+          for (const s of splashes) {
+            ctx.globalAlpha = s.life * 0.4;
+            ctx.strokeStyle = '#ff4444';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+
+          ctx.globalAlpha = 1;
+
+          // main dot
+          if (pointerX > 0) {
+            ctx.fillStyle = '#ff0000';
+            ctx.shadowColor = '#ff0000';
+            ctx.shadowBlur = 30;
+            ctx.beginPath();
+            ctx.arc(pointerX, pointerY, 6, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#fff';
+            ctx.shadowBlur = 0;
+            ctx.beginPath();
+            ctx.arc(pointerX, pointerY, 2.5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.shadowBlur = 0;
+          }
+        },
+        click(x, y) {
+          splashes.push({ x, y, r: 5, life: 1 });
+          score++;
+          scoreEl.textContent = ` catches: ${score}`;
+        },
+        destroy() { trail.length = 0; splashes.length = 0; }
+      };
+    }
+
+    function gameFish() {
+      const fish = [];
+      const splashes = [];
+      const COUNT = 10;
+      const fishColors = ['#e8a44a','#4ae8a4','#e8608a','#60a0e8','#e8e060','#a060e8','#e8844a'];
+
+      for (let i = 0; i < COUNT; i++) {
+        const col = fishColors[Math.floor(rand(0, fishColors.length))];
+        fish.push({
+          x: rand(0, W),
+          y: rand(60, H - 40),
+          vx: rand(-2, 2),
+          vy: rand(-0.5, 0.5),
+          size: rand(14, 22),
+          color: col,
+          wiggle: rand(0, 10),
+          nextTurn: performance.now() + rand(1000, 4000),
+          caught: false,
+          respawnTimer: 0,
+        });
+      }
+
+      // bubbles
+      const bubbles = [];
+      for (let i = 0; i < 15; i++) {
+        bubbles.push({ x: rand(0, W), y: rand(0, H), r: rand(2, 6), speed: rand(0.2, 0.8), wobble: rand(0, 10) });
+      }
+
+      return {
+        update(now, dt) {
+          for (const f of fish) {
+            if (f.caught) {
+              f.respawnTimer -= dt * 16;
+              if (f.respawnTimer <= 0) {
+                f.caught = false;
+                f.x = rand(0, W);
+                f.y = rand(60, H - 40);
+                f.vx = rand(-2, 2);
+              }
+              continue;
+            }
+
+            f.wiggle += dt * 0.1;
+            f.vy += Math.sin(f.wiggle) * 0.02;
+
+            if (now > f.nextTurn) {
+              f.vx = rand(-2.5, 2.5);
+              f.vy = rand(-0.8, 0.8);
+              f.nextTurn = now + rand(1500, 4000);
+            }
+
+            f.x += f.vx * dt;
+            f.y += f.vy * dt;
+
+            if (f.x < -30) f.x = W + 20;
+            if (f.x > W + 30) f.x = -20;
+            if (f.y < 40) { f.y = 40; f.vy = Math.abs(f.vy); }
+            if (f.y > H - 30) { f.y = H - 30; f.vy = -Math.abs(f.vy); }
+          }
+
+          for (const b of bubbles) {
+            b.y -= b.speed * dt;
+            b.x += Math.sin(b.wiggle) * 0.3;
+            b.wiggle += dt * 0.05;
+            if (b.y < -10) { b.y = H + 10; b.x = rand(0, W); }
+          }
+
+          for (let i = splashes.length - 1; i >= 0; i--) {
+            splashes[i].life -= dt * 0.04;
+            if (splashes[i].life <= 0) splashes.splice(i, 1);
+          }
+        },
+        draw() {
+          // bubbles
+          ctx.globalAlpha = 0.15;
+          for (const b of bubbles) {
+            ctx.strokeStyle = '#6ac';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+          ctx.globalAlpha = 1;
+
+          // fish
+          for (const f of fish) {
+            if (f.caught) continue;
+            ctx.save();
+            ctx.translate(f.x, f.y);
+            const facing = f.vx >= 0 ? 1 : -1;
+            ctx.scale(facing, 1);
+
+            // body
+            ctx.fillStyle = f.color;
+            ctx.beginPath();
+            ctx.ellipse(0, 0, f.size, f.size * 0.55, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            // tail
+            ctx.beginPath();
+            ctx.moveTo(-f.size * 0.7, 0);
+            ctx.lineTo(-f.size * 1.3, -f.size * 0.4);
+            ctx.lineTo(-f.size * 1.3, f.size * 0.4);
+            ctx.closePath();
+            ctx.fill();
+
+            // eye
+            ctx.fillStyle = '#fff';
+            ctx.beginPath();
+            ctx.arc(f.size * 0.4, -f.size * 0.1, f.size * 0.18, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#111';
+            ctx.beginPath();
+            ctx.arc(f.size * 0.45, -f.size * 0.1, f.size * 0.09, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.restore();
+          }
+
+          // splashes
+          for (const s of splashes) {
+            ctx.globalAlpha = s.life * 0.5;
+            ctx.strokeStyle = '#fff';
+            ctx.lineWidth = 2;
+            for (let i = 0; i < 6; i++) {
+              const a = (i / 6) * Math.PI * 2;
+              const r1 = 8 * (1 - s.life);
+              const r2 = 16 * (1 - s.life);
+              ctx.beginPath();
+              ctx.moveTo(s.x + Math.cos(a) * r1, s.y + Math.sin(a) * r1);
+              ctx.lineTo(s.x + Math.cos(a) * r2, s.y + Math.sin(a) * r2);
+              ctx.stroke();
+            }
+          }
+          ctx.globalAlpha = 1;
+        },
+        click(x, y) {
+          for (const f of fish) {
+            if (f.caught) continue;
+            if (dist(x, y, f.x, f.y) < f.size + 10) {
+              f.caught = true;
+              f.respawnTimer = 2000;
+              splashes.push({ x: f.x, y: f.y, life: 1 });
+              score++;
+              scoreEl.textContent = ` caught: ${score}`;
+              break;
+            }
+          }
+        },
+        destroy() { fish.length = 0; splashes.length = 0; bubbles.length = 0; }
+      };
+    }
+
+    function gameFeather() {
+      const feather = { x: W / 2, y: H / 2, vx: 0, vy: 0, angle: 0, va: 0 };
+      const points = [];
+      const NUM_POINTS = 12;
+      for (let i = 0; i < NUM_POINTS; i++) {
+        points.push({ x: W / 2, y: H / 2 + i * 6, ox: 0, oy: i * 6 });
+      }
+
+      return {
+        update(now, dt) {
+          const t = dt * 0.06;
+
+          // spring towards pointer
+          const dx = pointerX - feather.x;
+          const dy = pointerY - feather.y;
+          feather.vx += dx * 0.03 * t;
+          feather.vy += dy * 0.03 * t;
+          feather.vx *= 0.92;
+          feather.vy *= 0.92;
+
+          feather.x += feather.vx;
+          feather.y += feather.vy;
+
+          // angle
+          feather.va += feather.vx * 0.01;
+          feather.va *= 0.95;
+          feather.angle += feather.va;
+
+          // verlet chain
+          points[0].x = feather.x;
+          points[0].y = feather.y;
+
+          for (let i = 1; i < points.length; i++) {
+            const p = points[i];
+            const prev = points[i - 1];
+            const dx = p.x - prev.x;
+            const dy = p.y - prev.y;
+            const d = Math.hypot(dx, dy) || 1;
+            const targetD = 6;
+            p.x = prev.x + (dx / d) * targetD;
+            p.y = prev.y + (dy / d) * targetD + 0.15; // slight gravity
+          }
+        },
+        draw() {
+          // shaft
+          ctx.strokeStyle = '#d4c4a0';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(points[0].x, points[0].y);
+          for (let i = 1; i < points.length; i++) {
+            ctx.lineTo(points[i].x, points[i].y);
+          }
+          ctx.stroke();
+
+          // barbs
+          for (let i = 2; i < points.length; i++) {
+            const p = points[i];
+            const prev = points[i - 1];
+            const angle = Math.atan2(p.y - prev.y, p.x - prev.x);
+            const len = 8 + (i / points.length) * 12;
+
+            ctx.globalAlpha = 0.6 - (i / points.length) * 0.3;
+            ctx.fillStyle = i % 3 === 0 ? '#e8608a' : '#e8a44a';
+
+            // left barb
+            ctx.beginPath();
+            ctx.moveTo(p.x, p.y);
+            ctx.lineTo(p.x + Math.cos(angle + 1) * len, p.y + Math.sin(angle + 1) * len);
+            ctx.lineTo(p.x + Math.cos(angle + 0.4) * 3, p.y + Math.sin(angle + 0.4) * 3);
+            ctx.closePath();
+            ctx.fill();
+
+            // right barb
+            ctx.beginPath();
+            ctx.moveTo(p.x, p.y);
+            ctx.lineTo(p.x + Math.cos(angle - 1) * len, p.y + Math.sin(angle - 1) * len);
+            ctx.lineTo(p.x + Math.cos(angle - 0.4) * 3, p.y + Math.sin(angle - 0.4) * 3);
+            ctx.closePath();
+            ctx.fill();
+          }
+
+          ctx.globalAlpha = 1;
+
+          // tip dot
+          const last = points[points.length - 1];
+          ctx.fillStyle = '#e8a44a';
+          ctx.beginPath();
+          ctx.arc(last.x, last.y, 3, 0, Math.PI * 2);
+          ctx.fill();
+        },
+        click() {
+          // flick the feather
+          feather.vx += rand(-5, 5);
+          feather.vy += rand(-6, -2);
+          feather.va += rand(-0.2, 0.2);
+        },
+        destroy() {}
+      };
+    }
+
+    function gameBubbles() {
+      const bubbles = [];
+      const pops = [];
+      let spawnTimer = 0;
+
+      function spawn() {
+        const r = rand(15, 45);
+        bubbles.push({
+          x: rand(r, W - r),
+          y: H + r,
+          r,
+          vy: rand(0.4, 1.2),
+          wobble: rand(0, 10),
+          wobbleSpeed: rand(0.02, 0.06),
+          hue: rand(180, 300),
+          opacity: rand(0.2, 0.5),
+        });
+      }
+
+      for (let i = 0; i < 8; i++) spawn();
+
+      return {
+        update(now, dt) {
+          spawnTimer += dt * 16;
+          if (spawnTimer > 400) { spawn(); spawnTimer = 0; }
+
+          for (let i = bubbles.length - 1; i >= 0; i--) {
+            const b = bubbles[i];
+            b.y -= b.vy * dt;
+            b.wobble += b.wobbleSpeed * dt;
+            b.x += Math.sin(b.wobble) * 0.6;
+
+            if (b.y < -b.r * 2) {
+              bubbles.splice(i, 1);
+            }
+          }
+
+          for (let i = pops.length - 1; i >= 0; i--) {
+            pops[i].life -= dt * 0.05;
+            pops[i].r += dt * 1.5;
+            if (pops[i].life <= 0) pops.splice(i, 1);
+          }
+        },
+        draw() {
+          for (const b of bubbles) {
+            ctx.globalAlpha = b.opacity;
+
+            // outer
+            const grad = ctx.createRadialGradient(b.x - b.r * 0.2, b.y - b.r * 0.2, b.r * 0.1, b.x, b.y, b.r);
+            grad.addColorStop(0, `hsla(${b.hue}, 80%, 80%, 0.4)`);
+            grad.addColorStop(0.7, `hsla(${b.hue}, 60%, 60%, 0.15)`);
+            grad.addColorStop(1, `hsla(${b.hue}, 50%, 50%, 0.05)`);
+            ctx.fillStyle = grad;
+            ctx.beginPath();
+            ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+            ctx.fill();
+
+            // highlight
+            ctx.fillStyle = 'rgba(255,255,255,0.5)';
+            ctx.beginPath();
+            ctx.ellipse(b.x - b.r * 0.25, b.y - b.r * 0.3, b.r * 0.2, b.r * 0.12, -0.5, 0, Math.PI * 2);
+            ctx.fill();
+
+            // ring
+            ctx.strokeStyle = `hsla(${b.hue}, 70%, 70%, 0.3)`;
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+
+          // pops
+          for (const p of pops) {
+            ctx.globalAlpha = p.life * 0.5;
+            ctx.strokeStyle = '#fff';
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+            ctx.stroke();
+
+            for (let i = 0; i < 4; i++) {
+              const a = (i / 4) * Math.PI * 2 + p.r * 0.1;
+              const r1 = p.r * 0.6;
+              const r2 = p.r * 1.2;
+              ctx.beginPath();
+              ctx.moveTo(p.x + Math.cos(a) * r1, p.y + Math.sin(a) * r1);
+              ctx.lineTo(p.x + Math.cos(a) * r2, p.y + Math.sin(a) * r2);
+              ctx.stroke();
+            }
+          }
+
+          ctx.globalAlpha = 1;
+        },
+        click(x, y) {
+          for (let i = bubbles.length - 1; i >= 0; i--) {
+            if (dist(x, y, bubbles[i].x, bubbles[i].y) < bubbles[i].r) {
+              pops.push({ x: bubbles[i].x, y: bubbles[i].y, r: bubbles[i].r * 0.5, life: 1 });
+              bubbles.splice(i, 1);
+              score++;
+              scoreEl.textContent = ` popped: ${score}`;
+              break;
+            }
+          }
+        },
+        destroy() { bubbles.length = 0; pops.length = 0; }
+      };
+    }
+
+    // ── Game Registry ──
+    const gameModules = {
+      mice: gameMice,
+      laser: gameLaser,
+      fish: gameFish,
+      feather: gameFeather,
+      bubbles: gameBubbles,
+    };
+
+    // ── Custom Cursor ──
+    function drawCursor() {
+      if (pointerX < 0) return;
+      ctx.fillStyle = 'rgba(255,255,255,0.6)';
+      ctx.beginPath();
+      ctx.arc(pointerX, pointerY, 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.3)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(pointerX, pointerY, 10, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // ── Main Loop ──
+    let lastTime = performance.now();
+
+    function loop(now) {
+      const dt = Math.min((now - lastTime) / 16.67, 3);
+      lastTime = now;
+
+      ctx.clearRect(0, 0, W, H);
+
+      if (activeGame) {
+        activeGame.update(now, dt);
+        activeGame.draw();
+      }
+
+      drawCursor();
+      requestAnimationFrame(loop);
+    }
+
+    switchGame('mice');
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
