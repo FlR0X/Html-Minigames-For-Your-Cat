@@ -9,7 +9,7 @@
     body { background: #0e0e10; overflow: hidden; cursor: none; font-family: system-ui, sans-serif; touch-action: none; }
     canvas { display: block; position: fixed; inset: 0; z-index: 1; }
 
-    #ui { position: fixed; top: 1rem; left: 1rem; z-index: 100; }
+    #ui { position: fixed; top: 1rem; left: 1rem; z-index: 100; display: flex; align-items: center; gap: .75rem; }
     #ui * { cursor: pointer; }
 
     .dropdown { position: relative; display: inline-block; }
@@ -70,6 +70,62 @@
     .drop-item:hover { background: rgba(255,255,255,.06); color: #fff; }
     .drop-item.active { color: #e8a44a; background: rgba(232,164,74,.1); }
 
+    .speed-control {
+      display: flex;
+      align-items: center;
+      gap: .45rem;
+      background: rgba(255,255,255,.08);
+      border: 1px solid rgba(255,255,255,.1);
+      border-radius: 10px;
+      padding: .45rem .75rem;
+      backdrop-filter: blur(10px);
+    }
+
+    .speed-control label {
+      color: #aaa;
+      font-size: .75rem;
+      white-space: nowrap;
+      user-select: none;
+    }
+
+    .speed-control input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 70px;
+      height: 4px;
+      border-radius: 2px;
+      background: rgba(255,255,255,.15);
+      outline: none;
+    }
+
+    .speed-control input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #e8a44a;
+      cursor: pointer;
+      border: none;
+    }
+
+    .speed-control input[type="range"]::-moz-range-thumb {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #e8a44a;
+      cursor: pointer;
+      border: none;
+    }
+
+    .speed-control .speed-val {
+      color: #e8a44a;
+      font-size: .7rem;
+      font-variant-numeric: tabular-nums;
+      min-width: 2.2em;
+      text-align: right;
+    }
+
     .game-label {
       position: fixed;
       bottom: 1rem;
@@ -97,6 +153,7 @@
     @media (max-width: 600px) {
       #ui { top: .7rem; left: .7rem; }
       .drop-btn { padding: .5rem .8rem; font-size: .8rem; }
+      .speed-control input[type="range"] { width: 50px; }
     }
   </style>
 </head>
@@ -112,6 +169,11 @@
       </button>
       <div class="drop-menu" id="drop-menu"></div>
     </div>
+    <div class="speed-control">
+      <label for="speed-slider">Speed</label>
+      <input type="range" id="speed-slider" min="0.1" max="3" step="0.1" value="1">
+      <span class="speed-val" id="speed-val">1.0x</span>
+    </div>
   </div>
 
   <div class="game-label" id="game-label">mice</div>
@@ -124,6 +186,14 @@
     let pointerX = -1000, pointerY = -1000;
     let activeGame = null;
     let score = 0;
+    let speedMult = 1;
+
+    const speedSlider = document.getElementById('speed-slider');
+    const speedVal = document.getElementById('speed-val');
+    speedSlider.addEventListener('input', () => {
+      speedMult = parseFloat(speedSlider.value);
+      speedVal.textContent = speedMult.toFixed(1) + 'x';
+    });
 
     function resize() {
       W = canvas.width = window.innerWidth;
@@ -132,7 +202,6 @@
     window.addEventListener('resize', resize);
     resize();
 
-    // ── Pointer Tracking ──
     function onPointerMove(e) {
       pointerX = e.clientX ?? e.touches?.[0]?.clientX ?? -1000;
       pointerY = e.clientY ?? e.touches?.[0]?.clientY ?? -1000;
@@ -146,7 +215,6 @@
       if (activeGame?.click) activeGame.click(x, y);
     }
 
-    // ── UI ──
     const games = [
       { id: 'mice', icon: '🐭', name: 'Mice' },
       { id: 'laser', icon: '🔴', name: 'Laser' },
@@ -193,7 +261,6 @@
       activeGame = gameModules[id]();
     }
 
-    // ── Helpers ──
     function rand(a, b) { return a + Math.random() * (b - a); }
     function dist(x1, y1, x2, y2) { return Math.hypot(x2 - x1, y2 - y1); }
     function lerp(a, b, t) { return a + (b - a) * t; }
@@ -218,43 +285,36 @@
       if (facingLeft) ctx.scale(-1, 1);
       ctx.translate(-16, -16);
 
-      // body
       ctx.fillStyle = '#c4a882';
       ctx.beginPath();
       ctx.ellipse(20, 18, 14, 10, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // head
       ctx.beginPath();
       ctx.arc(10, 12, 7, 0, Math.PI * 2);
       ctx.fill();
 
-      // inner ear
       ctx.fillStyle = '#e8b4b4';
       ctx.beginPath();
       ctx.arc(10, 12, 4.5, 0, Math.PI * 2);
       ctx.fill();
 
-      // eye
       ctx.fillStyle = '#111';
       ctx.beginPath();
       ctx.arc(12, 16, 1.5, 0, Math.PI * 2);
       ctx.fill();
 
-      // nose
       ctx.fillStyle = '#e8a0a0';
       ctx.beginPath();
       ctx.ellipse(17, 18, 2, 1.2, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // whiskers
       ctx.strokeStyle = '#c4a882';
       ctx.lineWidth = 0.6;
       [[6, 16, -1, 14], [6, 18, -1, 19], [6, 20, 0, 24]].forEach(([x1, y1, x2, y2]) => {
         ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
       });
 
-      // tail
       const t = Math.sin(performance.now() / 100) * 0.3;
       ctx.strokeStyle = '#b89a7a';
       ctx.lineWidth = 1.5;
@@ -263,7 +323,6 @@
       ctx.quadraticCurveTo(facingLeft ? 42 : -2, 20 + t * 10, facingLeft ? 38 : -2, 14);
       ctx.stroke();
 
-      // squeak text
       if (m.squeakTime > 0) {
         const a = Math.min(m.squeakTime / 400, 1);
         ctx.globalAlpha = a;
@@ -284,23 +343,24 @@
 
       return {
         update(now, dt) {
+          const sDt = dt * speedMult;
           for (const m of mice) {
             m.squeakTimer -= now - m._lastTick;
             m._lastTick = now;
-            m.squeakTime = Math.max(0, m.squeakTime - dt * 16);
+            m.squeakTime = Math.max(0, m.squeakTime - sDt * 16);
 
             if (m.squeakTimer <= 0) { m.squeakTime = 500; m.squeakTimer = rand(4000, 14000); }
 
             if (now > m.nextTurn) {
               const a = rand(0, Math.PI * 2);
-              const s = rand(1.5, 3.5);
-              m.vx = Math.cos(a) * s;
-              m.vy = Math.sin(a) * s;
+              const sp = rand(1.5, 3.5);
+              m.vx = Math.cos(a) * sp;
+              m.vy = Math.sin(a) * sp;
               m.nextTurn = now + rand(800, 2800);
             }
 
-            m.x += m.vx * dt;
-            m.y += m.vy * dt;
+            m.x += m.vx * sDt;
+            m.y += m.vy * sDt;
 
             if (m.x < 0) { m.x = 0; m.vx *= -1; m.nextTurn = now + 200; }
             if (m.x > W - 36) { m.x = W - 36; m.vx *= -1; m.nextTurn = now + 200; }
@@ -343,6 +403,7 @@
 
       return {
         update(now, dt) {
+          const sDt = dt * speedMult;
           if (pointerX > 0) {
             trail.push({ x: pointerX, y: pointerY, life: 1, r: 4 });
             if (lastX > 0) {
@@ -355,18 +416,17 @@
           }
 
           for (let i = trail.length - 1; i >= 0; i--) {
-            trail[i].life -= dt * 0.025;
+            trail[i].life -= sDt * 0.025;
             if (trail[i].life <= 0) trail.splice(i, 1);
           }
 
           for (let i = splashes.length - 1; i >= 0; i--) {
-            splashes[i].life -= dt * 0.03;
-            splashes[i].r += dt * 2;
+            splashes[i].life -= sDt * 0.03;
+            splashes[i].r += sDt * 2;
             if (splashes[i].life <= 0) splashes.splice(i, 1);
           }
         },
         draw() {
-          // trail
           for (const t of trail) {
             ctx.globalAlpha = t.life * 0.6;
             ctx.fillStyle = '#ff2222';
@@ -378,7 +438,6 @@
           }
           ctx.shadowBlur = 0;
 
-          // splashes
           for (const s of splashes) {
             ctx.globalAlpha = s.life * 0.4;
             ctx.strokeStyle = '#ff4444';
@@ -390,7 +449,6 @@
 
           ctx.globalAlpha = 1;
 
-          // main dot
           if (pointerX > 0) {
             ctx.fillStyle = '#ff0000';
             ctx.shadowColor = '#ff0000';
@@ -437,7 +495,6 @@
         });
       }
 
-      // bubbles
       const bubbles = [];
       for (let i = 0; i < 15; i++) {
         bubbles.push({ x: rand(0, W), y: rand(0, H), r: rand(2, 6), speed: rand(0.2, 0.8), wobble: rand(0, 10) });
@@ -445,9 +502,10 @@
 
       return {
         update(now, dt) {
+          const sDt = dt * speedMult;
           for (const f of fish) {
             if (f.caught) {
-              f.respawnTimer -= dt * 16;
+              f.respawnTimer -= sDt * 16;
               if (f.respawnTimer <= 0) {
                 f.caught = false;
                 f.x = rand(0, W);
@@ -457,7 +515,7 @@
               continue;
             }
 
-            f.wiggle += dt * 0.1;
+            f.wiggle += sDt * 0.1;
             f.vy += Math.sin(f.wiggle) * 0.02;
 
             if (now > f.nextTurn) {
@@ -466,8 +524,8 @@
               f.nextTurn = now + rand(1500, 4000);
             }
 
-            f.x += f.vx * dt;
-            f.y += f.vy * dt;
+            f.x += f.vx * sDt;
+            f.y += f.vy * sDt;
 
             if (f.x < -30) f.x = W + 20;
             if (f.x > W + 30) f.x = -20;
@@ -476,19 +534,18 @@
           }
 
           for (const b of bubbles) {
-            b.y -= b.speed * dt;
-            b.x += Math.sin(b.wiggle) * 0.3;
-            b.wiggle += dt * 0.05;
+            b.y -= b.speed * sDt;
+            b.x += Math.sin(b.wobble) * 0.3;
+            b.wiggle += sDt * 0.05;
             if (b.y < -10) { b.y = H + 10; b.x = rand(0, W); }
           }
 
           for (let i = splashes.length - 1; i >= 0; i--) {
-            splashes[i].life -= dt * 0.04;
+            splashes[i].life -= sDt * 0.04;
             if (splashes[i].life <= 0) splashes.splice(i, 1);
           }
         },
         draw() {
-          // bubbles
           ctx.globalAlpha = 0.15;
           for (const b of bubbles) {
             ctx.strokeStyle = '#6ac';
@@ -499,7 +556,6 @@
           }
           ctx.globalAlpha = 1;
 
-          // fish
           for (const f of fish) {
             if (f.caught) continue;
             ctx.save();
@@ -507,13 +563,11 @@
             const facing = f.vx >= 0 ? 1 : -1;
             ctx.scale(facing, 1);
 
-            // body
             ctx.fillStyle = f.color;
             ctx.beginPath();
             ctx.ellipse(0, 0, f.size, f.size * 0.55, 0, 0, Math.PI * 2);
             ctx.fill();
 
-            // tail
             ctx.beginPath();
             ctx.moveTo(-f.size * 0.7, 0);
             ctx.lineTo(-f.size * 1.3, -f.size * 0.4);
@@ -521,7 +575,6 @@
             ctx.closePath();
             ctx.fill();
 
-            // eye
             ctx.fillStyle = '#fff';
             ctx.beginPath();
             ctx.arc(f.size * 0.4, -f.size * 0.1, f.size * 0.18, 0, Math.PI * 2);
@@ -534,7 +587,6 @@
             ctx.restore();
           }
 
-          // splashes
           for (const s of splashes) {
             ctx.globalAlpha = s.life * 0.5;
             ctx.strokeStyle = '#fff';
@@ -578,9 +630,9 @@
 
       return {
         update(now, dt) {
-          const t = dt * 0.06;
+          const sDt = dt * speedMult;
+          const t = sDt * 0.06;
 
-          // spring towards pointer
           const dx = pointerX - feather.x;
           const dy = pointerY - feather.y;
           feather.vx += dx * 0.03 * t;
@@ -591,12 +643,10 @@
           feather.x += feather.vx;
           feather.y += feather.vy;
 
-          // angle
           feather.va += feather.vx * 0.01;
           feather.va *= 0.95;
           feather.angle += feather.va;
 
-          // verlet chain
           points[0].x = feather.x;
           points[0].y = feather.y;
 
@@ -608,11 +658,10 @@
             const d = Math.hypot(dx, dy) || 1;
             const targetD = 6;
             p.x = prev.x + (dx / d) * targetD;
-            p.y = prev.y + (dy / d) * targetD + 0.15; // slight gravity
+            p.y = prev.y + (dy / d) * targetD + 0.15;
           }
         },
         draw() {
-          // shaft
           ctx.strokeStyle = '#d4c4a0';
           ctx.lineWidth = 2;
           ctx.beginPath();
@@ -622,7 +671,6 @@
           }
           ctx.stroke();
 
-          // barbs
           for (let i = 2; i < points.length; i++) {
             const p = points[i];
             const prev = points[i - 1];
@@ -632,7 +680,6 @@
             ctx.globalAlpha = 0.6 - (i / points.length) * 0.3;
             ctx.fillStyle = i % 3 === 0 ? '#e8608a' : '#e8a44a';
 
-            // left barb
             ctx.beginPath();
             ctx.moveTo(p.x, p.y);
             ctx.lineTo(p.x + Math.cos(angle + 1) * len, p.y + Math.sin(angle + 1) * len);
@@ -640,7 +687,6 @@
             ctx.closePath();
             ctx.fill();
 
-            // right barb
             ctx.beginPath();
             ctx.moveTo(p.x, p.y);
             ctx.lineTo(p.x + Math.cos(angle - 1) * len, p.y + Math.sin(angle - 1) * len);
@@ -651,7 +697,6 @@
 
           ctx.globalAlpha = 1;
 
-          // tip dot
           const last = points[points.length - 1];
           ctx.fillStyle = '#e8a44a';
           ctx.beginPath();
@@ -659,7 +704,6 @@
           ctx.fill();
         },
         click() {
-          // flick the feather
           feather.vx += rand(-5, 5);
           feather.vy += rand(-6, -2);
           feather.va += rand(-0.2, 0.2);
@@ -691,13 +735,14 @@
 
       return {
         update(now, dt) {
-          spawnTimer += dt * 16;
+          const sDt = dt * speedMult;
+          spawnTimer += sDt * 16;
           if (spawnTimer > 400) { spawn(); spawnTimer = 0; }
 
           for (let i = bubbles.length - 1; i >= 0; i--) {
             const b = bubbles[i];
-            b.y -= b.vy * dt;
-            b.wobble += b.wobbleSpeed * dt;
+            b.y -= b.vy * sDt;
+            b.wobble += b.wobbleSpeed * sDt;
             b.x += Math.sin(b.wobble) * 0.6;
 
             if (b.y < -b.r * 2) {
@@ -706,8 +751,8 @@
           }
 
           for (let i = pops.length - 1; i >= 0; i--) {
-            pops[i].life -= dt * 0.05;
-            pops[i].r += dt * 1.5;
+            pops[i].life -= sDt * 0.05;
+            pops[i].r += sDt * 1.5;
             if (pops[i].life <= 0) pops.splice(i, 1);
           }
         },
@@ -715,7 +760,6 @@
           for (const b of bubbles) {
             ctx.globalAlpha = b.opacity;
 
-            // outer
             const grad = ctx.createRadialGradient(b.x - b.r * 0.2, b.y - b.r * 0.2, b.r * 0.1, b.x, b.y, b.r);
             grad.addColorStop(0, `hsla(${b.hue}, 80%, 80%, 0.4)`);
             grad.addColorStop(0.7, `hsla(${b.hue}, 60%, 60%, 0.15)`);
@@ -725,13 +769,11 @@
             ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
             ctx.fill();
 
-            // highlight
             ctx.fillStyle = 'rgba(255,255,255,0.5)';
             ctx.beginPath();
             ctx.ellipse(b.x - b.r * 0.25, b.y - b.r * 0.3, b.r * 0.2, b.r * 0.12, -0.5, 0, Math.PI * 2);
             ctx.fill();
 
-            // ring
             ctx.strokeStyle = `hsla(${b.hue}, 70%, 70%, 0.3)`;
             ctx.lineWidth = 1;
             ctx.beginPath();
@@ -739,7 +781,6 @@
             ctx.stroke();
           }
 
-          // pops
           for (const p of pops) {
             ctx.globalAlpha = p.life * 0.5;
             ctx.strokeStyle = '#fff';
@@ -776,7 +817,6 @@
       };
     }
 
-    // ── Game Registry ──
     const gameModules = {
       mice: gameMice,
       laser: gameLaser,
@@ -785,7 +825,6 @@
       bubbles: gameBubbles,
     };
 
-    // ── Custom Cursor ──
     function drawCursor() {
       if (pointerX < 0) return;
       ctx.fillStyle = 'rgba(255,255,255,0.6)';
@@ -799,7 +838,6 @@
       ctx.stroke();
     }
 
-    // ── Main Loop ──
     let lastTime = performance.now();
 
     function loop(now) {
